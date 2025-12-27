@@ -1,13 +1,16 @@
 import bz2
 import io
-import json
 import multiprocessing as mp
 import os
 import queue
 import time
+import uuid
 import xml.sax
 
+import elastic_queries
 import nltk
+from dotenv import dotenv_values
+from elasticsearch import Elasticsearch, helpers
 from wiki_index import process_index_file
 from wikitextparser import remove_markup
 
@@ -68,7 +71,7 @@ class XMLSAXParser(xml.sax.ContentHandler):
 
         if tag_name == "page":
             try:
-                self.elastic_docs.append(self._page_to_elastic_doc())
+                self.elastic_docs.append(self._page_to_elastic_index_action())
             except ValueError as e:
                 print(e)
             finally:
@@ -99,20 +102,25 @@ class XMLSAXParser(xml.sax.ContentHandler):
         if self.in_page:
             self.text_aggregate.append(content)
 
-    def _page_to_elastic_doc(self) -> dict[str:str]:
+    def _page_to_elastic_index_action(self) -> dict[str:str]:
         try:
             clean_content = remove_markup(self.page_content)
             intro = " ".join(nltk.sent_tokenize(clean_content)[:10]).replace("\n", "")
             return {
-                "page_id": self.page_id,
-                "page_ns": self.page_ns,
-                "page_title": self.page_title,
-                "page_redirects": self.page_redirect,
-                "revision_id": self.revision_id,
-                "revision_timestamp": self.revision_timestamp,
-                "contributor": self.contributor,
-                "page_content": clean_content,
-                "page_intro": intro,
+                "_index": elastic_queries.INDEX_NAME,
+                "_op_type": "index",
+                "_id": uuid.uuid4(),
+                "_source": {
+                    "page_id": self.page_id,
+                    "page_ns": self.page_ns,
+                    "page_title": self.page_title,
+                    "page_redirects": self.page_redirect,
+                    "revision_id": self.revision_id,
+                    "revision_timestamp": self.revision_timestamp,
+                    "contributor": self.contributor,
+                    "page_content": clean_content,
+                    "page_intro": intro,
+                },
             }
         except Exception as e:
             raise ValueError(f"Invalid wiki page {self.page_title}") from e
@@ -125,7 +133,17 @@ def worker(
     progress,
     total_tasks: int,
 ):
+    config = dotenv_values(".env")
+
     stream_filehandle = open(pages_source, "rb")
+    es = Elasticsearch(
+        "https://localhost:9200",
+        ca_certs=config["CA_CERT"],
+        basic_auth=("elastic", config["ELASTIC_PASSWORD"]),
+    )
+
+    if not es.ping():
+        raise ValueError("Connection to elastic search failed")
 
     tasks_processed = 0
     start = time.perf_counter()
@@ -137,7 +155,7 @@ def worker(
             finally:
                 task_queue_lock.release()
 
-            process_stream_offset(stream_filehandle, stream_offset)
+            process_stream_offset(es, stream_filehandle, stream_offset)
             tasks_processed += 1
 
     except queue.Empty:
@@ -150,9 +168,10 @@ def worker(
                 f"+ {tasks_processed} in {total:.5f} | {progress.value}/{total_tasks} | Worker process shutting down"
             )
         stream_filehandle.close()
+        es.close()
 
 
-def process_stream_offset(stream_filehandle, stream_offset: int):
+def process_stream_offset(es, stream_filehandle, stream_offset: int):
     stream_filehandle.seek(stream_offset)
     decompressor = bz2.BZ2Decompressor()
 
@@ -162,10 +181,9 @@ def process_stream_offset(stream_filehandle, stream_offset: int):
     output.append(b"</pages>")
 
     contents = b"".join(output)
-    elastic_docs = process_stream_contents(contents)
+    index_actions = process_stream_contents(contents)
 
-    with open(f"data_{stream_offset}.json", "w") as f:
-        json.dump(elastic_docs, f)
+    helpers.bulk(es, index_actions)
 
 
 def process_stream_contents(contents: bytes) -> list[dict[str:str]]:
@@ -221,5 +239,30 @@ if __name__ == "__main__":
         dir, "data", "enwiki-20251101-pages-articles-multistream.xml.bz2"
     )
 
+    config = dotenv_values(".env")
+    es_client = Elasticsearch(
+        "https://localhost:9200",
+        ca_certs=config["CA_CERT"],
+        basic_auth=("elastic", config["ELASTIC_PASSWORD"]),
+    )
+
+    if not es_client.ping():
+        raise ValueError("Connection to elastic search failed")
+
+    resp = es_client.indices.exists(
+        index=elastic_queries.INDEX_NAME,
+    )
+
+    if resp:
+        es_client.indices.delete(index=elastic_queries.INDEX_NAME)
+
+    es_client.indices.create(
+        index=elastic_queries.INDEX_NAME,
+        settings=elastic_queries.settings,
+        mappings=elastic_queries.mappings,
+    )
+
+    es_client.close()
+
     mp.freeze_support()
-    run_parallel_processing(12, offsets[:2], pages_source)
+    run_parallel_processing(12, offsets, pages_source)
