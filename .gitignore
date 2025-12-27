@@ -5,9 +5,17 @@ build/
 dist/
 wheels/
 *.egg-info
+uv.lock
 
 # Virtual environments
 .venv
 sandbox
 .DS_Store
 .python-version
+
+# elastic
+elastic/.env
+
+# wiki dumps
+ingestion/data/enwiki-20251101-pages-articles-multistream-index.txt.bz2
+ingestion/data/enwiki-20251101-pages-articles-multistream.xml.bz2
