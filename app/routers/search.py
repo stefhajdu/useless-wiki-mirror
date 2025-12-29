@@ -12,6 +12,7 @@ async def lifespan(router: APIRouter):
     es["client"] = await get_async_es_client()
     yield
     await es["client"].close()
+    print("Elastic disconnected")
 
 
 router = APIRouter(lifespan=lifespan)
