@@ -20,3 +20,4 @@ elastic/.env
 ingestion/data/enwiki-20251101-pages-articles-multistream-index.txt.bz2
 ingestion/data/enwiki-20251101-pages-articles-multistream.xml.bz2
 ingestion/.env
+app/.env
