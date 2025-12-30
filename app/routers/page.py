@@ -9,7 +9,13 @@ from bs4 import BeautifulSoup, ResultSet
 from dotenv import dotenv_values
 from fastapi import APIRouter, HTTPException, Response, responses, status
 from fastapi.concurrency import run_in_threadpool
-from tenacity import RetryError, retry, stop_after_attempt, wait_exponential
+from tenacity import (
+    RetryError,
+    retry,
+    retry_if_result,
+    stop_after_attempt,
+    wait_exponential,
+)
 
 http_client = {}
 server_metadata = {}
@@ -163,7 +169,7 @@ def prepend_https(url: str) -> str:
 
 
 async def get_images(image_urls: list[str]) -> dict[str, bytes]:
-    semaphore = asyncio.Semaphore(5)
+    semaphore = asyncio.Semaphore(10)
 
     images = {
         res[0]: res[1]
@@ -171,13 +177,25 @@ async def get_images(image_urls: list[str]) -> dict[str, bytes]:
             *[get_image(semaphore, url, url.split("/")[-1]) for url in image_urls],
             return_exceptions=True,
         )
-        if type(res) is not RetryError
+        if not isinstance(res, RetryError)
     }
 
     return images
 
 
-@retry(wait=wait_exponential(multiplier=1, min=2, max=5), stop=stop_after_attempt(3))
+def too_many_request(value):
+    if isinstance(value, HTTPException):
+        if value.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
+            return True
+
+    return False
+
+
+@retry(
+    wait=wait_exponential(multiplier=1, min=2, max=5),
+    stop=stop_after_attempt(3),
+    retry=retry_if_result(too_many_request),
+)
 async def get_image(
     sem: asyncio.Semaphore, url: str, image_name: str
 ) -> tuple[str, bytes]:
@@ -186,8 +204,14 @@ async def get_image(
             if response.status == 200:
                 image_bytes = await response.read()
                 return image_name, image_bytes
+            elif response.status == 429:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                )
             else:
-                raise Exception
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                )
 
 
 def update_article_html(soup: BeautifulSoup, page_title: str) -> str:
