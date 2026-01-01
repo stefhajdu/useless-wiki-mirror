@@ -1,6 +1,7 @@
 import asyncio
 import os
 from contextlib import asynccontextmanager
+from urllib import parse
 
 import aiofiles
 import aiohttp
@@ -16,6 +17,7 @@ from tenacity import (
     wait_exponential,
 )
 
+from ..core.WikiImage import WikiImage
 from ..core.WikiPage import WikiPage
 
 http_client = {}
@@ -41,7 +43,7 @@ async def lifespan(router: APIRouter):
 router = APIRouter(lifespan=lifespan)
 
 
-image_cache = {}
+image_cache: dict[str : dict[str:WikiImage]] = {}
 
 
 @router.get("/page/{page_title}")
@@ -56,10 +58,11 @@ async def get_page(page_title: str):
             create_page, page_title, wiki_page_html, server_metadata["url"]
         )
 
-        images = await get_images(wikiPage.image_urls)
-        image_cache[page_title] = images
+        image_cache[page_title] = await get_images(
+            image_urls=wikiPage.image_urls, page_title=page_title
+        )
 
-        # await cache_wiki_html(wikiPage.final_html, wikiPage.title)
+        await cache_wiki_html(wikiPage.final_html, page_title)
         return responses.PlainTextResponse(wikiPage.final_html)
 
 
@@ -67,11 +70,8 @@ async def get_page(page_title: str):
 def get_page_image(page_title: str, image_name: str):
     if page_title in image_cache:
         if image_name in image_cache[page_title]:
-            image_bytes = image_cache[page_title][image_name]
-            mime_type = magic.from_buffer(image_bytes, mime=True)
-            return Response(
-                content=image_cache[page_title][image_name], media_type=mime_type
-            )
+            wikiImage = image_cache[page_title][image_name]
+            return Response(content=wikiImage.data, media_type=wikiImage.mime_type)
     else:
         basedir = os.path.join(os.path.dirname(__file__), "..")
 
@@ -127,13 +127,16 @@ async def cache_wiki_html(html: str, page_title: str) -> None:
         await handle.write(html)
 
 
-async def get_images(image_urls: list[str]) -> dict[str, bytes]:
+async def get_images(image_urls: list[str], page_title: str) -> dict[str, WikiImage]:
     semaphore = asyncio.Semaphore(10)
 
     images = {
-        res[0]: res[1]
+        res["name"]: WikiImage(page_title=page_title, **res)
         for res in await asyncio.gather(
-            *[get_image(semaphore, url, url.split("/")[-1]) for url in image_urls],
+            *[
+                get_image(semaphore, url, parse.unquote(url).split("/")[-1])
+                for url in image_urls
+            ],
             return_exceptions=True,
         )
         if not isinstance(res, RetryError)
@@ -157,17 +160,22 @@ def too_many_request(value):
 )
 async def get_image(
     sem: asyncio.Semaphore, url: str, image_name: str
-) -> tuple[str, bytes]:
+) -> dict[str : str | bytes] | RetryError:
     async with sem:
         async with http_client["aio_session_wiki_upload"].get(url) as response:
             if response.status == 200:
                 image_bytes = await response.read()
-                return image_name, image_bytes
+                return {
+                    "data": image_bytes,
+                    "name": image_name,
+                    "source": url,
+                    "mime_type": response.content_type,
+                }
             elif response.status == 429:
-                raise HTTPException(
+                return HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 )
             else:
-                raise HTTPException(
+                return HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
                 )
