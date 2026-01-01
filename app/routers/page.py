@@ -4,7 +4,14 @@ from urllib import parse
 
 import aiohttp
 from dotenv import dotenv_values
-from fastapi import APIRouter, HTTPException, Response, responses, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    HTTPException,
+    Response,
+    responses,
+    status,
+)
 from fastapi.concurrency import run_in_threadpool
 from tenacity import (
     RetryError,
@@ -55,7 +62,7 @@ image_cache: dict[str : dict[str:WikiImage]] = {}
 
 
 @router.get("/page/{page_title}")
-async def get_page(page_title: str):
+async def get_page(page_title: str, cache_tasks: BackgroundTasks):
     cached_page = await get_page_html_from_cache(client["apg_pool"], page_title)
 
     if cached_page:
@@ -70,7 +77,8 @@ async def get_page(page_title: str):
             image_urls=wikiPage.image_urls, page_title=page_title
         )
 
-        await cache(client["apg_pool"], wikiPage, image_cache[page_title].values())
+        cache_tasks.add_task(cache_wrapper, wikiPage)
+        # await cache(client["apg_pool"], wikiPage, image_cache[page_title].values())
         return responses.PlainTextResponse(wikiPage.final_html)
 
 
@@ -165,3 +173,8 @@ async def get_image(
                 return HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
                 )
+
+
+async def cache_wrapper(wikiPage: WikiPage):
+    await cache(client["apg_pool"], wikiPage, image_cache[wikiPage.title].values())
+    del image_cache[wikiPage.title]

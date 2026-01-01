@@ -68,7 +68,6 @@ async def insert_wiki_page(apg_pool: asyncpg.Pool, wikiPage: WikiPage) -> str:
             wikiPage.revision_id,
         )
 
-        print("insert_wiki_page", status)
         return status
 
 
@@ -100,5 +99,4 @@ async def copy_images(apg_pool: asyncpg.Pool, wiki_images: list[WikiImage]) -> s
             ],
         )
 
-        print("copy_images", status)
         return status
