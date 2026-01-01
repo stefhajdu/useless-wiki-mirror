@@ -78,7 +78,7 @@ async def get_page(page_title: str, cache_tasks: BackgroundTasks):
         )
 
         cache_tasks.add_task(cache_wrapper, wikiPage)
-        # await cache(client["apg_pool"], wikiPage, image_cache[page_title].values())
+
         return responses.PlainTextResponse(wikiPage.final_html)
 
 

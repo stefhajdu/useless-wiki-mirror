@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, HTTPException, status
 
-from ..db.elastic.es_connection import get_async_es_client
+from ..db.elastic.es_client import get_async_es_client
 
 es = {}
 
