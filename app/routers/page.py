@@ -52,7 +52,9 @@ async def get_page(page_title: str):
         return responses.PlainTextResponse(wiki_page_html)
     else:
         wiki_page_html = await get_page_from_host(page_title)
-        wikiPage = await run_in_threadpool(create_page, page_title, wiki_page_html)
+        wikiPage = await run_in_threadpool(
+            create_page, page_title, wiki_page_html, server_metadata["url"]
+        )
 
         images = await get_images(wikiPage.image_urls)
         image_cache[page_title] = images
@@ -113,8 +115,8 @@ async def get_page_from_host(page_title: str) -> str:
         return wiki_page_html
 
 
-def create_page(page_title: str, html: str) -> WikiPage:
-    return WikiPage(title=page_title, html=html)
+def create_page(page_title: str, html: str, server_url: str) -> WikiPage:
+    return WikiPage(title=page_title, html=html, server_url=server_url)
 
 
 async def cache_wiki_html(html: str, page_title: str) -> None:

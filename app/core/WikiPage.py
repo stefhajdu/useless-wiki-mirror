@@ -4,9 +4,10 @@ from bs4 import BeautifulSoup, ResultSet
 
 
 class WikiPage:
-    def __init__(self, title: str, html: str):
+    def __init__(self, title: str, html: str, server_url: str):
         self.soup = BeautifulSoup(html, "html.parser")
         self.title = title
+        self.server_url = server_url
 
         # self.soup is used
         self.revision_id = self.get_revision_id()
@@ -15,6 +16,7 @@ class WikiPage:
         # self.content_soup is used
         self.img_tags = self.get_image_tags()
         self.image_urls = self.get_image_urls()
+        self.update_image_src()
         self.final_html = self.get_final_html()
 
     def get_revision_id(self) -> str:
@@ -57,10 +59,10 @@ class WikiPage:
 
         return urls
 
-    def update_image_src(self, server_url: str) -> str:
+    def update_image_src(self) -> str:
         for img_tag in self.img_tags:
             img_name = img_tag["src"].split("/")[-1]
-            img_tag["src"] = f"{server_url}/page/{self.title}/image/{img_name}"
+            img_tag["src"] = f"{self.server_url}/page/{self.title}/image/{img_name}"
 
             new_srcset = []
             for srcset in img_tag["srcset"].split(", "):
@@ -69,7 +71,7 @@ class WikiPage:
                 img_size = srcset[1]
                 new_srcset.append(
                     [
-                        f"{server_url}/page/{self.title}/image/{img_name}",
+                        f"{self.server_url}/page/{self.title}/image/{img_name}",
                         img_size,
                     ]
                 )
