@@ -1,11 +1,8 @@
 import asyncio
-import os
 from contextlib import asynccontextmanager
 from urllib import parse
 
-import aiofiles
 import aiohttp
-import magic
 from dotenv import dotenv_values
 from fastapi import APIRouter, HTTPException, Response, responses, status
 from fastapi.concurrency import run_in_threadpool
@@ -19,24 +16,35 @@ from tenacity import (
 
 from ..core.WikiImage import WikiImage
 from ..core.WikiPage import WikiPage
+from ..db.pg.pg_client import (
+    cache,
+    get_apg_pool,
+    get_image_from_cache,
+    get_page_html_from_cache,
+)
 
-http_client = {}
+client = {}
 server_metadata = {}
 
 
 @asynccontextmanager
 async def lifespan(router: APIRouter):
     config = dotenv_values(".env")
-    http_client["aio_session_wiki"] = aiohttp.ClientSession(
+
+    client["aio_session_wiki"] = aiohttp.ClientSession(
         headers={"User-Agent": config["WIKI_AGENT"]}
     )
-    http_client["aio_session_wiki_upload"] = aiohttp.ClientSession(
+    client["aio_session_wiki_upload"] = aiohttp.ClientSession(
         headers={"User-Agent": config["WIKI_AGENT"]}
     )
     server_metadata["url"] = config["URL"]
+    client["apg_pool"] = await get_apg_pool()
+
     yield
-    await http_client["aio_session_wiki"].close()
-    await http_client["aio_session_wiki_upload"].close()
+
+    await client["aio_session_wiki"].close()
+    await client["aio_session_wiki_upload"].close()
+    await client["apg_pool"].close()
     print("HTTP Client sessions closed")
 
 
@@ -48,10 +56,10 @@ image_cache: dict[str : dict[str:WikiImage]] = {}
 
 @router.get("/page/{page_title}")
 async def get_page(page_title: str):
-    wiki_page_html = await get_page_from_cache(page_title)
+    cached_page = await get_page_html_from_cache(client["apg_pool"], page_title)
 
-    if wiki_page_html:
-        return responses.PlainTextResponse(wiki_page_html)
+    if cached_page:
+        return responses.PlainTextResponse(cached_page.get("html"))
     else:
         wiki_page_html = await get_page_from_host(page_title)
         wikiPage = await run_in_threadpool(
@@ -62,47 +70,33 @@ async def get_page(page_title: str):
             image_urls=wikiPage.image_urls, page_title=page_title
         )
 
-        await cache_wiki_html(wikiPage.final_html, page_title)
+        await cache(client["apg_pool"], wikiPage, image_cache[page_title].values())
         return responses.PlainTextResponse(wikiPage.final_html)
 
 
 @router.get("/page/{page_title}/image/{image_name}")
-def get_page_image(page_title: str, image_name: str):
+async def get_page_image(page_title: str, image_name: str):
     if page_title in image_cache:
         if image_name in image_cache[page_title]:
             wikiImage = image_cache[page_title][image_name]
             return Response(content=wikiImage.data, media_type=wikiImage.mime_type)
     else:
-        basedir = os.path.join(os.path.dirname(__file__), "..")
-
-        file_path = os.path.join(basedir, "tmp", "images", image_name)
-        if os.path.isfile(file_path):
-            with open(file_path, "rb") as f:
-                data = f.read()
-
-            mime_type = magic.from_file(file_path, mime=True)
-            return Response(content=data, media_type=mime_type)
+        cached_img = await get_image_from_cache(
+            client["apg_pool"], page_title, image_name
+        )
+        if cached_img:
+            return Response(
+                content=cached_img.get("data"), media_type=cached_img.get("mime_type")
+            )
         else:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"{image_name} not found",
+                detail=f"Image {image_name} for page: {page_title} not found",
             )
 
 
-async def get_page_from_cache(page_title: str) -> str | None:
-    basedir = os.path.join(os.path.dirname(__file__), "..")
-    html_cache_path = os.path.join(basedir, "tmp", "pages", f"{page_title}.html")
-
-    try:
-        async with aiofiles.open(html_cache_path, mode="r") as handle:
-            content = await handle.read()
-            return content
-    except FileNotFoundError:
-        return None
-
-
 async def get_page_from_host(page_title: str) -> str:
-    async with http_client["aio_session_wiki"].get(
+    async with client["aio_session_wiki"].get(
         url=f"https://en.wikipedia.org/wiki/{page_title}"
     ) as resp:
         if resp.status != 200:
@@ -117,14 +111,6 @@ async def get_page_from_host(page_title: str) -> str:
 
 def create_page(page_title: str, html: str, server_url: str) -> WikiPage:
     return WikiPage(title=page_title, html=html, server_url=server_url)
-
-
-async def cache_wiki_html(html: str, page_title: str) -> None:
-    basedir = os.path.join(os.path.dirname(__file__), "..")
-    html_cache_path = os.path.join(basedir, "tmp", "pages", f"{page_title}.html")
-
-    async with aiofiles.open(html_cache_path, mode="w") as handle:
-        await handle.write(html)
 
 
 async def get_images(image_urls: list[str], page_title: str) -> dict[str, WikiImage]:
@@ -162,7 +148,7 @@ async def get_image(
     sem: asyncio.Semaphore, url: str, image_name: str
 ) -> dict[str : str | bytes] | RetryError:
     async with sem:
-        async with http_client["aio_session_wiki_upload"].get(url) as response:
+        async with client["aio_session_wiki_upload"].get(url) as response:
             if response.status == 200:
                 image_bytes = await response.read()
                 return {
