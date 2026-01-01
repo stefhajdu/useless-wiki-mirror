@@ -1,0 +1,65 @@
+[
+  // PUT /en-wiki/
+  {
+    "settings": {
+      "analysis": {
+        "analyzer": {
+          "std_english": {
+            "tokenizer": "standard",
+            "filter": ["lowercase", "stop", "eng_snow"],
+            "char_filter": ["html_strip"]
+          }
+        },
+        "filter": {
+          "eng_snow": {
+            "type": "snowball",
+            "language": "English"
+          }
+        }
+      }
+    },
+    "mappings": {
+      "properties": {
+        "page_id": { "type": "keyword", "index": false },
+        "page_title": { "type": "text", "analyzer": "std_english" },
+        "page_redirect": { "type": "keyword", "index": false },
+        "revision_id": { "type": "keyword" },
+        "revision_timestamp": { "type": "date" },
+        "contributor": { "type": "keyword" },
+        "page_content": { "type": "text", "analyzer": "std_english" },
+        "page_intro": { "type": "text", "index": false }
+      }
+    }
+  },
+
+  // POST en-wiki/_search?from=0&size=100
+  {
+    "query": {
+      "bool": {
+        "must_not": {
+          "exists": { "field": "page_redirects" }
+        },
+        "should": [
+          {
+            "match": {
+              "page_title": {
+                "query": "messi ronaldo",
+                "operator": "and",
+                "boost": 2
+              }
+            }
+          },
+          {
+            "match": {
+              "page_content": {
+                "query": "messi ronaldo"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "fields": ["page_title"],
+    "_source": false
+  }
+]
