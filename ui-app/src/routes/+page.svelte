@@ -2,6 +2,10 @@
 
 import { page } from "$app/state";
 
+let { data } = $props()
+
+let hostDomain = data.host.domain === "empty" ? page.url.href : data.host.domain
+
 let query = $state("")
 let searchResults = $state({})
 let parsedResults = $derived.by(() => {
@@ -56,7 +60,7 @@ let parsedResults = $derived.by(() => {
       type="button"
       class="absolute end-1.5 bottom-1.5 text-white bg-brand hover:bg-brand-strong box-border border border-transparent focus:ring-4 focus:ring-brand-medium shadow-xs font-medium leading-5 rounded text-xs px-3 py-1.5 focus:outline-none"
       onclick={async () => {
-        let response = await fetch('http://127.0.0.1:8000/index_search', {
+        let response = await fetch(`${data.api.domain}/index_search`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json'
@@ -83,7 +87,7 @@ let parsedResults = $derived.by(() => {
         target="_blank"
         rel="noopener noreferrer"
         class="font-medium text-fg-brand hover:underline"
-        href={`${page.url.href}wiki_page/${res['title'].replace(' ', '_')}`}>{res['title']}</a
+        href={`${hostDomain}wiki_page/${res['title'].replace(' ', '_')}`}>{res['title']}</a
       >
     </p>
   {/each}

@@ -1,9 +1,11 @@
 <script>
   import { page } from "$app/state";
+  
   const { pageTitle } = page.params;
-
+  let { data } = $props()
+  
   async function getContent() {
-    let res = await fetch(`http://127.0.0.1:8000/page/${pageTitle}`)
+    let res = await fetch(`${data.api.domain}/page/${pageTitle}`)
     return res.text()
   }
 
