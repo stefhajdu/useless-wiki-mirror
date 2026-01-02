@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel
 
 from ..db.elastic.es_client import get_async_es_client
 
@@ -18,12 +19,19 @@ async def lifespan(router: APIRouter):
 router = APIRouter(lifespan=lifespan)
 
 
-@router.get("/index_search")
-async def index_search(index: str, query_str: str, page_start: int, page_size: int):
+class EsReuqest(BaseModel):
+    index: str
+    text: str
+    start: int
+    page_size: int
+
+
+@router.post("/index_search")
+async def index_search(es_request: EsReuqest):
     if es["client"] is not None:
         resp = await es["client"].search(
             **{
-                "index": index,
+                "index": es_request.index,
                 "query": {
                     "bool": {
                         "must_not": {"exists": {"field": "page_redirects"}},
@@ -31,25 +39,25 @@ async def index_search(index: str, query_str: str, page_start: int, page_size: i
                             {
                                 "match": {
                                     "page_title": {
-                                        "query": query_str,
+                                        "query": es_request.text,
                                         "operator": "and",
                                         "boost": 2,
                                     }
                                 }
                             },
-                            {"match": {"page_content": {"query": query_str}}},
+                            {"match": {"page_content": {"query": es_request.text}}},
                         ],
                     },
                 },
                 "fields": ["page_title"],
                 "source": False,
-                "from": page_start,
-                "size": page_size,
+                "from": es_request.start,
+                "size": es_request.page_size,
             }
         )
         return resp
     else:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Index connection not established",
+            detail="Elastic connection not established.",
         )
