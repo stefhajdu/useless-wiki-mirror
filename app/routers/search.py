@@ -49,7 +49,10 @@ async def index_search(es_request: EsReuqest):
                         ],
                     },
                 },
-                "fields": ["page_title"],
+                "fields": [
+                    "page_title",
+                    "page_intro",
+                ],
                 "source": False,
                 "from": es_request.start,
                 "size": es_request.page_size,
