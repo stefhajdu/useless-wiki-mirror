@@ -64,7 +64,7 @@ async def insert_wiki_page(apg_pool: asyncpg.Pool, wikiPage: WikiPage) -> str:
             """,
             str(uuid4()),
             wikiPage.title,
-            wikiPage.final_html,
+            str(wikiPage.content_soup),
             wikiPage.revision_id,
         )
 
