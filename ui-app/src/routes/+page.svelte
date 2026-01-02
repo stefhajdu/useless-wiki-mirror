@@ -1,5 +1,7 @@
 <script lang="ts">
 
+import { page } from "$app/state";
+
 let query = $state("")
 let searchResults = $state({})
 let parsedResults = $derived.by(() => {
@@ -78,8 +80,10 @@ let parsedResults = $derived.by(() => {
   {#each parsedResults as res}
     <p>
       <a
+        target="_blank"
+        rel="noopener noreferrer"
         class="font-medium text-fg-brand hover:underline"
-        href={`http://localhost:5173/wiki_page/${res['title'].replace(' ', '_')}`}>{res['title']}</a
+        href={`${page.url.href}wiki_page/${res['title'].replace(' ', '_')}`}>{res['title']}</a
       >
     </p>
   {/each}
