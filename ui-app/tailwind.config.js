@@ -1,8 +1,5 @@
 const config = {
-	content: [
-		'./src/**/*.{html,js,svelte,ts}',
-		'./node_modules/flowbite-svelte/**/*.{html,js,svelte,ts}'
-	],
+	content: ['./src/**/*.{html,js,svelte,ts}'],
 
 	plugins: [require('flowbite/plugin')],
 
@@ -11,7 +8,6 @@ const config = {
 	theme: {
 		extend: {
 			colors: {
-				// flowbite-svelte
 				primary: {
 					50: '#FFF5F2',
 					100: '#FFF1EE',
