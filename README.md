@@ -1,3 +1,12 @@
+Useless wiki mirror to play with big data imports and caching.
+
+Final app contains:
+
+1. Elasticsearch index with ±25 million documents. where document == english wikipedia page
+2. Fastapi backend that serves page content (article text + article images) as HTML
+   - since wiki dumps don't contain html, page html and page images are downloaded from wiki api, then stored in Postgres to support content caching
+3. Simple client app created with sveltekit
+
 To run:
 
 1. download:
